@@ -7,6 +7,72 @@ y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [No publicado]
 
+## [1.2.0] - 2026-11-30
+
+### Added
+- **Código de salida**: `0` si todo se instaló, actualizó u omitió sin errores y
+  `1` si algún launcher falló. Al auto-elevarse, el proceso original espera a la
+  copia elevada y devuelve su código.
+- **Comprobación de winget**: además de existir, debe responder y ser la versión
+  1.4 o superior (la primera con `--disable-interactivity`). Si no, se avisa y se
+  usa solo la descarga directa.
+- **Fallback para Rockstar Games Launcher**: instalador oficial con `/s /f`. Su
+  paquete de winget es de versión única con URL fija, así que fallaba sin
+  alternativa cada vez que Rockstar publicaba un instalador nuevo.
+- **CI** (`.github/workflows/ci.yml`): `tests/Invoke-Checks.ps1` en Windows
+  PowerShell 5.1 y PowerShell 7 (sintaxis, ASCII puro, versión sincronizada,
+  `-List` y `-All -DryRun`), más PSScriptAnalyzer.
+
+### Fixed
+- **Falso "Instalado (winget)"** cuando winget existía pero no llegaba a
+  arrancar: su código de salida vacío se convertía en `0`. Ahora es un fallo.
+- **Bloqueo en la descarga directa**: `Start-Process -Wait` esperaba a todo el
+  árbol de procesos, sin límite. Si un instalador abría el launcher al terminar
+  o se quedaba esperando un clic, el lote no acababa nunca. Ahora se espera solo
+  al proceso principal y como máximo 20 minutos.
+- **`-All` podía quedarse esperando una respuesta** si faltaba winget. El modo
+  desatendido ya no pregunta nada.
+- **`-DryRun` no era fiel**: anunciaba "descarga directa" para launchers sin URL
+  de respaldo o con `-NoFallback`, que en la ejecución real fallan. Ahora
+  predice esos casos como fallo.
+- **Script en una unidad de red mapeada**: la sesión elevada no ve esas unidades
+  y la ventana se cerraba sin más. La ruta se traduce a UNC antes de elevar.
+
+### Removed
+- Variable `$ProgramFilesX86`, que no se usaba.
+
+## [1.1.7] - 2026-11-30
+
+### Fixed
+- **`-Update` se perdía al auto-elevarse**: la copia elevada por UAC no recibía
+  el flag e **instalaba** en lugar de actualizar (`-All -Update` instalaba todo
+  el catálogo). Ahora se reenvían todos los flags.
+- **Resumen con falsos OK**: el color se decidía buscando palabras en el texto
+  del estado, y `No instalado` casaba con `Instalado` (Battle.net con
+  `-NoFallback` salía en verde). `Install-Launcher` devuelve ahora
+  `@{ Level; Status }` y el resumen colorea por `Level`.
+- **Código `0x8A15010A` de winget** (`REBOOT_REQUIRED_FOR_INSTALL`) se trataba
+  como "Instalado (requiere reinicio)" cuando indica que la instalación
+  **falló** y hay que reiniciar antes de reintentar.
+- **Fallback de itch.io**: se pasaban flags de MSI (`/quiet /norestart`) a un
+  instalador `.exe`; ahora usa `--silent`.
+- **La ventana elevada se cerraba sin mostrar el resumen** con `-All` (y en las
+  salidas tempranas). La copia relanzada por UAC espera ahora un Enter.
+- **`-Update` sobre launchers no instalados** aparecía como fallo en rojo; ahora
+  se muestra como `No instalado (omitido)`.
+- **Detección de instalados**: se comparaba por subcadena, de modo que
+  `Valve.Steam` casaba con `Valve.SteamCMD`. Ahora exige el ID completo.
+- Eliminado un carácter no ASCII (`¿`) de un mensaje de consola, que Windows
+  PowerShell 5.1 mostraba corrupto.
+- Documentación: `README.md` y `AGENTS.md` decían que Battle.net se instalaba
+  solo por winget, cuando es el único que se instala siempre por descarga
+  directa.
+
+### Changed
+- El resumen distingue tres estados: `OK` (verde), `--` omitido (amarillo) y
+  `!!` fallo (rojo).
+- Nuevo parámetro interno `-Elevated`, que añade la propia auto-elevación.
+
 ## [1.1.6] - 2026-06-01
 
 ### Fixed
@@ -132,7 +198,9 @@ y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
   desarrollo y reglas de mantenimiento), `CLAUDE.md` (puntero a `AGENTS.md`),
   `LICENSE` (MIT) y este `CHANGELOG.md`.
 
-[No publicado]: https://github.com/ruvelro/launxers/compare/v1.1.6...HEAD
+[No publicado]: https://github.com/ruvelro/launxers/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/ruvelro/launxers/compare/v1.1.7...v1.2.0
+[1.1.7]: https://github.com/ruvelro/launxers/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/ruvelro/launxers/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/ruvelro/launxers/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/ruvelro/launxers/compare/v1.1.3...v1.1.4
