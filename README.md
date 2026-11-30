@@ -9,7 +9,7 @@
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?logo=powershell&logoColor=white)
 ![winget](https://img.shields.io/badge/winget-powered-blueviolet)
-![Versión](https://img.shields.io/badge/versión-1.1.7-success)
+![Versión](https://img.shields.io/badge/versión-1.2.0-success)
 ![Licencia](https://img.shields.io/badge/licencia-MIT-green)
 
 </div>
@@ -58,6 +58,8 @@ Aparecerá el menú. Escribe los números que quieras (`1 3 5`), `A` para **todo
 
 > Los flags se combinan: por ejemplo `-All -Update` actualiza toda la lista, y `-All -DryRun` simula una instalación completa.
 
+El script devuelve un **código de salida**: `0` si todo se instaló, actualizó u omitió sin errores, y `1` si algún launcher falló. Para automatizarlo (tareas programadas, scripts de despliegue), lánzalo con `-All` desde una consola **ya elevada**: así no abre una ventana nueva ni espera ninguna tecla.
+
 Recuerda anteponer `powershell -ExecutionPolicy Bypass -File` si tu política de ejecución lo requiere.
 
 ---
@@ -83,7 +85,7 @@ Recuerda anteponer `powershell -ExecutionPolicy Bypass -File` si tu política de
 ## 🧰 Requisitos
 
 - **Windows 10 (1809+) o Windows 11.**
-- **winget** (App Installer) — viene preinstalado en Windows 11 y en Windows 10 actualizado. Si falta, el script te ofrece abrir Microsoft Store para instalarlo, y mientras tanto usa el fallback de descarga directa.
+- **winget 1.4 o superior** (App Installer) — viene preinstalado en Windows 11 y en Windows 10 actualizado. Si falta, no responde o es más antiguo, el script te avisa, te ofrece abrir Microsoft Store para actualizarlo y mientras tanto usa el fallback de descarga directa.
 - Ejecutar como **Administrador** (el script se auto-eleva con UAC).
 
 ---
@@ -93,7 +95,7 @@ Recuerda anteponer `powershell -ExecutionPolicy Bypass -File` si tu política de
 <details>
 <summary><b>¿Por qué algunos launchers solo se instalan por winget?</b></summary>
 
-**EA app**, **GOG Galaxy**, **Rockstar Launcher**, **Playnite** y la app de **Xbox** no tienen una URL de descarga directa estable (o su instalación silenciosa directa es muy frágil), así que dependen solo de winget y no tienen fallback. **Battle.net** es el caso contrario: es el único que se instala siempre por descarga directa (ver más abajo).
+**EA app**, **GOG Galaxy**, **Playnite** y la app de **Xbox** no tienen una URL de descarga directa estable (o su instalación silenciosa directa es muy frágil), así que dependen solo de winget y no tienen fallback. **Battle.net** es el caso contrario: es el único que se instala siempre por descarga directa (ver más abajo).
 </details>
 
 <details>
@@ -135,6 +137,23 @@ se instala **directamente desde el instalador oficial de Blizzard** (sin winget)
 Ese instalador es un *bootstrapper* sin modo silencioso documentado, así que su
 ventana puede aparecer y quizá tengas que dar un par de clics. Es el único
 launcher que no es 100% desatendido.
+</details>
+
+<details>
+<summary><b>El script está en una unidad de red, ¿funciona?</b></summary>
+
+Sí. Las unidades de red mapeadas (`Z:`) no existen en la sesión de
+Administrador, así que al elevarse el script traduce su ruta a la forma
+`\\servidor\recurso\...` para que la copia elevada lo encuentre.
+</details>
+
+<details>
+<summary><b>Un instalador se ha quedado abierto, ¿se bloquea todo?</b></summary>
+
+No. En la descarga directa el script espera como máximo 20 minutos a cada
+instalador y solo a su proceso principal: si el instalador abre el launcher al
+terminar, o se queda esperando un clic, el lote continúa y ese launcher sale en
+rojo en el resumen.
 </details>
 
 <details>

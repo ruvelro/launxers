@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    # El script debe funcionar en Windows PowerShell 5.1 (powershell) y en
+    # PowerShell 7 (pwsh): se comprueba en los dos motores.
+    name: Comprobaciones (${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sintaxis, version y ejecucion en seco
+        run: ./tests/Invoke-Checks.ps1
+
+  lint:
+    name: PSScriptAnalyzer
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Analizar
+        run: |
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          }
+          $results = @(Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1)
+          $results | Format-Table Severity, RuleName, ScriptName, Line, Message -AutoSize -Wrap | Out-String -Width 200
+          # Los avisos se muestran pero no rompen la build; los errores, si.
+          $blocking = @($results | Where-Object { $_.Severity -in 'Error', 'ParseError' })
+          if ($blocking.Count -gt 0) { throw "PSScriptAnalyzer: $($blocking.Count) error(es)." }
+          Write-Host "PSScriptAnalyzer: sin errores ($($results.Count) aviso(s))."

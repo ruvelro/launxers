@@ -23,6 +23,9 @@ flags silenciosos.
 | `AGENTS.md` | Este archivo: guía de desarrollo y reglas de mantenimiento. |
 | `CLAUDE.md` | Puntero a `AGENTS.md`. No duplicar contenido aquí. |
 | `CHANGELOG.md` | Historial de cambios (Keep a Changelog + SemVer). |
+| `tests/Invoke-Checks.ps1` | Comprobaciones automáticas (sintaxis, ASCII, versión sincronizada, `-List`, `-All -DryRun`). No instala nada. |
+| `PSScriptAnalyzerSettings.psd1` | Reglas de PSScriptAnalyzer desactivadas a propósito, con su motivo. |
+| `.github/workflows/ci.yml` | CI en `windows-latest`: `Invoke-Checks.ps1` en PowerShell 5.1 y 7, más PSScriptAnalyzer. |
 | `.gitignore` | Ignora logs e instaladores temporales. |
 | `LICENSE` | Licencia MIT. |
 
@@ -33,14 +36,16 @@ flags silenciosos.
 Secciones, en orden, dentro de `Install-GameLaunchers.ps1`:
 
 1. **Cabecera de ayuda** (`<# .SYNOPSIS ... #>`) + `param()` (`-All`, `-List`, `-NoFallback`, `-Update`, `-DryRun`; más `-Elevated`, de uso interno).
-2. **Constantes**: `$ScriptVersion`, `$ScriptRoot`, `$LogFile`.
+2. **Constantes**: `$ScriptVersion`, `$ScriptRoot`, `$LogFile`, `$script:MinWingetVersion`, `$script:InstallerTimeoutSeconds`.
 3. **Catálogo `$Launchers`**: array de `pscustomobject` (ver abajo).
 4. **Utilidades**: `Write-Log`, `Write-Banner`, `Wait-ForEnter`.
-5. **Auto-elevación**: `Test-Admin`, `Invoke-SelfElevation`. Reenvía **todos** los flags a la copia elevada y añade `-Elevated`, que hace que esa ventana nueva espere un Enter antes de cerrarse. **Si añades un flag a `param()`, reenvíalo aquí** o se perderá al elevar.
-6. **winget**: `Test-Winget`, `Initialize-Winget`, `Invoke-Winget` (ejecuta winget en un **job** en segundo plano con `-TimeoutSeconds` para evitar cuelgues en consolas elevadas por UAC), `Test-InstalledNow` (comprobación en caliente), `Initialize-WingetListCache` (carga el listado en un job con timeout) + `Test-LauncherInstalled` (consulta la caché). Listas `$script:WingetBenignCodes` / `$script:WingetRebootCodes` para clasificar exit codes.
-7. **Instalación/actualización**: `Install-ViaWinget` (con verificación post-fallo), `Update-ViaWinget`, `Install-ViaFallback`, `Install-Launcher` (gestiona `-Update`, `-DryRun` y el contador de progreso; devuelve `@{ Level; Status }`, donde `Level` es `OK`, `WARN` (omitido) o `ERROR`).
+5. **Auto-elevación**: `Test-Admin`, `Resolve-UncPath` (traduce unidades de red mapeadas a UNC, porque no existen en la sesión elevada), `Invoke-SelfElevation`. El proceso original espera a la copia elevada y devuelve su código de salida. Reenvía **todos** los flags a la copia elevada y añade `-Elevated`, que hace que esa ventana nueva espere un Enter antes de cerrarse. **Si añades un flag a `param()`, reenvíalo aquí** o se perderá al elevar.
+6. **winget**: `Test-Winget`, `Initialize-Winget` (además de existir, winget debe responder y ser ≥ `$script:MinWingetVersion`; con `-All` no pregunta nada), `Get-WingetVersion`, `Invoke-Winget` (ejecuta winget en un **job** en segundo plano con `-TimeoutSeconds` para evitar cuelgues en consolas elevadas por UAC; cualquier fallo, incluido que winget no llegue a arrancar, devuelve `1`, nunca `0`), `Test-InstalledNow` (comprobación en caliente), `Initialize-WingetListCache` (carga el listado en un job con timeout) + `Test-LauncherInstalled` (consulta la caché). Listas `$script:WingetBenignCodes` / `$script:WingetRebootCodes` para clasificar exit codes.
+7. **Instalación/actualización**: `Install-ViaWinget` (con verificación post-fallo), `Update-ViaWinget`, `Start-Installer` (espera solo al proceso principal del instalador y con timeout; **no usar `Start-Process -Wait`**, que espera también a los procesos hijos y se bloquea si el instalador abre el launcher), `Install-ViaFallback`, `Install-Launcher` (gestiona `-Update`, `-DryRun` y el contador de progreso; devuelve `@{ Level; Status }`, donde `Level` es `OK`, `WARN` (omitido) o `ERROR`).
 8. **UI**: `Show-Catalog` (muestra estado `[OK]`), `Select-Launchers`, `Show-Summary` (colorea por `Level`, nunca por el texto de `Status`).
-9. **MAIN**: flujo principal al final del archivo.
+9. **MAIN**: flujo principal al final del archivo. Termina con código de salida `0` (todo bien u omitido) o `1` (algún `ERROR`).
+
+`-DryRun` debe predecir lo mismo que haría la ejecución real: si cambias la lógica de `Install-Launcher`, actualiza también su rama de simulación.
 
 ### Cómo añadir un launcher
 
@@ -84,7 +89,11 @@ no acepta flags de MSI); el manifiesto del paquete en winget-pkgs
 
 Desarrollo en macOS, ejecución en Windows. Pasos recomendados:
 
-1. **Estático**: revisar sintaxis; si hay PowerShell Core, `Invoke-ScriptAnalyzer`.
+1. **Automático**: `tests/Invoke-Checks.ps1` (sintaxis, ASCII puro, versión
+   sincronizada, `-List` y `-All -DryRun` sin errores). La CI lo ejecuta en cada
+   push y PR en PowerShell 5.1 y 7, junto con PSScriptAnalyzer; en local:
+   `powershell -ExecutionPolicy Bypass -File .\tests\Invoke-Checks.ps1`.
+   No instala nada, así que **no sustituye** a la prueba manual.
 2. **En Windows 10/11**:
    - `winget search <nombre>` para confirmar cada `WingetId` del catálogo.
    - `.\Install-GameLaunchers.ps1 -List` → comprueba que el catálogo se imprime.
