@@ -32,14 +32,14 @@ flags silenciosos.
 
 Secciones, en orden, dentro de `Install-GameLaunchers.ps1`:
 
-1. **Cabecera de ayuda** (`<# .SYNOPSIS ... #>`) + `param()` (`-All`, `-List`, `-NoFallback`, `-Update`, `-DryRun`).
+1. **Cabecera de ayuda** (`<# .SYNOPSIS ... #>`) + `param()` (`-All`, `-List`, `-NoFallback`, `-Update`, `-DryRun`; más `-Elevated`, de uso interno).
 2. **Constantes**: `$ScriptVersion`, `$ScriptRoot`, `$LogFile`.
 3. **Catálogo `$Launchers`**: array de `pscustomobject` (ver abajo).
-4. **Utilidades**: `Write-Log`, `Write-Banner`.
-5. **Auto-elevación**: `Test-Admin`, `Invoke-SelfElevation`.
+4. **Utilidades**: `Write-Log`, `Write-Banner`, `Wait-ForEnter`.
+5. **Auto-elevación**: `Test-Admin`, `Invoke-SelfElevation`. Reenvía **todos** los flags a la copia elevada y añade `-Elevated`, que hace que esa ventana nueva espere un Enter antes de cerrarse. **Si añades un flag a `param()`, reenvíalo aquí** o se perderá al elevar.
 6. **winget**: `Test-Winget`, `Initialize-Winget`, `Invoke-Winget` (ejecuta winget en un **job** en segundo plano con `-TimeoutSeconds` para evitar cuelgues en consolas elevadas por UAC), `Test-InstalledNow` (comprobación en caliente), `Initialize-WingetListCache` (carga el listado en un job con timeout) + `Test-LauncherInstalled` (consulta la caché). Listas `$script:WingetBenignCodes` / `$script:WingetRebootCodes` para clasificar exit codes.
-7. **Instalación/actualización**: `Install-ViaWinget` (con verificación post-fallo), `Update-ViaWinget`, `Install-ViaFallback`, `Install-Launcher` (gestiona `-Update`, `-DryRun` y el contador de progreso).
-8. **UI**: `Show-Catalog` (muestra estado `[OK]`), `Select-Launchers`, `Show-Summary`.
+7. **Instalación/actualización**: `Install-ViaWinget` (con verificación post-fallo), `Update-ViaWinget`, `Install-ViaFallback`, `Install-Launcher` (gestiona `-Update`, `-DryRun` y el contador de progreso; devuelve `@{ Level; Status }`, donde `Level` es `OK`, `WARN` (omitido) o `ERROR`).
+8. **UI**: `Show-Catalog` (muestra estado `[OK]`), `Select-Launchers`, `Show-Summary` (colorea por `Level`, nunca por el texto de `Status`).
 9. **MAIN**: flujo principal al final del archivo.
 
 ### Cómo añadir un launcher
@@ -58,9 +58,15 @@ Añade un `pscustomobject` al array `$Launchers` con estos campos:
 | `FallbackArgs` | Array de flags silenciosos (`@('/S')`, `@('/quiet','/norestart')`...). |
 | `Notes` | Aclaración breve mostrada en el catálogo. |
 
-Convención: si la instalación silenciosa directa de un launcher es frágil
-(p. ej. EA app, Battle.net), deja `FallbackUrl = $null` y anótalo en `Notes`
-para que dependa solo de winget.
+Convención: si la instalación silenciosa directa de un launcher es frágil o no
+tiene URL estable (p. ej. EA app, GOG Galaxy, Rockstar), deja
+`FallbackUrl = $null` y anótalo en `Notes` para que dependa solo de winget.
+Battle.net es la excepción inversa: usa `SkipWinget` y se instala siempre por
+descarga directa.
+
+Los `FallbackArgs` deben ser los del instalador real que sirve la URL (un `.exe`
+no acepta flags de MSI); el manifiesto del paquete en winget-pkgs
+(`InstallerSwitches`) es la mejor referencia.
 
 ---
 

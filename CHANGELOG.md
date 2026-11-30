@@ -7,6 +7,38 @@ y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [No publicado]
 
+## [1.1.7] - 2026-11-30
+
+### Fixed
+- **`-Update` se perdía al auto-elevarse**: la copia elevada por UAC no recibía
+  el flag e **instalaba** en lugar de actualizar (`-All -Update` instalaba todo
+  el catálogo). Ahora se reenvían todos los flags.
+- **Resumen con falsos OK**: el color se decidía buscando palabras en el texto
+  del estado, y `No instalado` casaba con `Instalado` (Battle.net con
+  `-NoFallback` salía en verde). `Install-Launcher` devuelve ahora
+  `@{ Level; Status }` y el resumen colorea por `Level`.
+- **Código `0x8A15010A` de winget** (`REBOOT_REQUIRED_FOR_INSTALL`) se trataba
+  como "Instalado (requiere reinicio)" cuando indica que la instalación
+  **falló** y hay que reiniciar antes de reintentar.
+- **Fallback de itch.io**: se pasaban flags de MSI (`/quiet /norestart`) a un
+  instalador `.exe`; ahora usa `--silent`.
+- **La ventana elevada se cerraba sin mostrar el resumen** con `-All` (y en las
+  salidas tempranas). La copia relanzada por UAC espera ahora un Enter.
+- **`-Update` sobre launchers no instalados** aparecía como fallo en rojo; ahora
+  se muestra como `No instalado (omitido)`.
+- **Detección de instalados**: se comparaba por subcadena, de modo que
+  `Valve.Steam` casaba con `Valve.SteamCMD`. Ahora exige el ID completo.
+- Eliminado un carácter no ASCII (`¿`) de un mensaje de consola, que Windows
+  PowerShell 5.1 mostraba corrupto.
+- Documentación: `README.md` y `AGENTS.md` decían que Battle.net se instalaba
+  solo por winget, cuando es el único que se instala siempre por descarga
+  directa.
+
+### Changed
+- El resumen distingue tres estados: `OK` (verde), `--` omitido (amarillo) y
+  `!!` fallo (rojo).
+- Nuevo parámetro interno `-Elevated`, que añade la propia auto-elevación.
+
 ## [1.1.6] - 2026-06-01
 
 ### Fixed
@@ -132,7 +164,8 @@ y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
   desarrollo y reglas de mantenimiento), `CLAUDE.md` (puntero a `AGENTS.md`),
   `LICENSE` (MIT) y este `CHANGELOG.md`.
 
-[No publicado]: https://github.com/ruvelro/launxers/compare/v1.1.6...HEAD
+[No publicado]: https://github.com/ruvelro/launxers/compare/v1.1.7...HEAD
+[1.1.7]: https://github.com/ruvelro/launxers/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/ruvelro/launxers/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/ruvelro/launxers/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/ruvelro/launxers/compare/v1.1.3...v1.1.4

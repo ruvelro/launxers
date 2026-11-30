@@ -9,7 +9,7 @@
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?logo=powershell&logoColor=white)
 ![winget](https://img.shields.io/badge/winget-powered-blueviolet)
-![Versión](https://img.shields.io/badge/versión-1.1.6-success)
+![Versión](https://img.shields.io/badge/versión-1.1.7-success)
 ![Licencia](https://img.shields.io/badge/licencia-MIT-green)
 
 </div>
@@ -52,7 +52,7 @@ Aparecerá el menú. Escribe los números que quieras (`1 3 5`), `A` para **todo
 | `.\Install-GameLaunchers.ps1` | Menú interactivo para elegir launchers. |
 | `.\Install-GameLaunchers.ps1 -All` | Instala **toda** la lista sin interacción. |
 | `.\Install-GameLaunchers.ps1 -List` | Muestra el catálogo (con estado *instalado*) y sale. |
-| `.\Install-GameLaunchers.ps1 -Update` | **Actualiza** (winget upgrade) los launchers seleccionados ya instalados. |
+| `.\Install-GameLaunchers.ps1 -Update` | **Actualiza** (winget upgrade) los launchers seleccionados ya instalados; los que no lo estén se omiten. |
 | `.\Install-GameLaunchers.ps1 -DryRun` | **Simula** la operación: muestra qué haría sin instalar nada (no pide admin). |
 | `.\Install-GameLaunchers.ps1 -NoFallback` | Usa **solo** winget, sin descarga directa de respaldo. |
 
@@ -71,7 +71,7 @@ Recuerda anteponer `powershell -ExecutionPolicy Bypass -File` si tu política de
 | 3 | **EA app** | `ElectronicArts.EADesktop` | Sustituto de Origin. Solo winget. |
 | 4 | **Ubisoft Connect** | `Ubisoft.Connect` | Antes Uplay. |
 | 5 | **GOG Galaxy** | `GOG.Galaxy` | Juegos sin DRM. |
-| 6 | **Battle.net** | `Blizzard.BattleNet` | Blizzard. Solo winget. |
+| 6 | **Battle.net** | Instalador oficial (sin winget) | Blizzard. Ver FAQ. |
 | 7 | **Amazon Games** | `Amazon.Games` | Incluye Prime Gaming. |
 | 8 | **Rockstar Launcher** | `RockstarGames.Launcher` | GTA, Red Dead… |
 | 9 | **Xbox / Game Pass** | `9MV0B5HZVK9Z` (Store) | App Xbox vía Microsoft Store. |
@@ -93,7 +93,7 @@ Recuerda anteponer `powershell -ExecutionPolicy Bypass -File` si tu política de
 <details>
 <summary><b>¿Por qué algunos launchers solo se instalan por winget?</b></summary>
 
-**EA app** y **Battle.net** tienen instaladores cuya instalación silenciosa por descarga directa es muy frágil y cambia a menudo. winget los gestiona de forma fiable, así que para ellos se prioriza ese camino.
+**EA app**, **GOG Galaxy**, **Rockstar Launcher**, **Playnite** y la app de **Xbox** no tienen una URL de descarga directa estable (o su instalación silenciosa directa es muy frágil), así que dependen solo de winget y no tienen fallback. **Battle.net** es el caso contrario: es el único que se instala siempre por descarga directa (ver más abajo).
 </details>
 
 <details>
@@ -135,6 +135,14 @@ se instala **directamente desde el instalador oficial de Blizzard** (sin winget)
 Ese instalador es un *bootstrapper* sin modo silencioso documentado, así que su
 ventana puede aparecer y quizá tengas que dar un par de clics. Es el único
 launcher que no es 100% desatendido.
+</details>
+
+<details>
+<summary><b>¿Qué significan las marcas del resumen?</b></summary>
+
+`OK` (verde) es instalado, actualizado o ya presente; `--` (amarillo) es omitido
+sin error (por ejemplo, `-Update` sobre un launcher que no tienes instalado); y
+`!!` (rojo) es un fallo: el detalle está en el log.
 </details>
 
 <details>

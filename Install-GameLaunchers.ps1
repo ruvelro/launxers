@@ -50,13 +50,16 @@ param(
     [switch]$List,
     [switch]$NoFallback,
     [switch]$Update,
-    [switch]$DryRun
+    [switch]$DryRun,
+    # Uso interno: lo anade la auto-elevacion para indicar que el script corre en
+    # una ventana nueva que se cerraria sola al terminar.
+    [Parameter(DontShow)] [switch]$Elevated
 )
 
 # ---------------------------------------------------------------------------
 # Constantes y rutas
 # ---------------------------------------------------------------------------
-$ScriptVersion = '1.1.6'
+$ScriptVersion = '1.1.7'
 $ScriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $LogFile = Join-Path $ScriptRoot 'Install-GameLaunchers.log'
 
@@ -124,7 +127,7 @@ $Launchers = @(
     [pscustomobject]@{
         Name = 'itch.io'; WingetId = 'ItchIo.Itch'; WingetSource = 'winget'
         FallbackUrl = 'https://itch.io/app/download?platform=windows'
-        FallbackArgs = @('/quiet', '/norestart'); Notes = 'Juegos indie.'
+        FallbackArgs = @('--silent'); Notes = 'Juegos indie.'
     }
     [pscustomobject]@{
         Name = 'Playnite'; WingetId = 'Playnite.Playnite'; WingetSource = 'winget'
@@ -160,6 +163,11 @@ function Write-Banner {
     Write-Host ''
 }
 
+function Wait-ForEnter {
+    Write-Host ''
+    Read-Host 'Pulsa Enter para salir' | Out-Null
+}
+
 # ---------------------------------------------------------------------------
 # Auto-elevacion (UAC)
 # ---------------------------------------------------------------------------
@@ -177,9 +185,13 @@ function Invoke-SelfElevation {
     $argList.Add('-NoProfile')
     $argList.Add('-ExecutionPolicy'); $argList.Add('Bypass')
     $argList.Add('-File'); $argList.Add("`"$PSCommandPath`"")
+    # Hay que reenviar TODOS los flags: el que falte aqui se pierde al elevar.
     if ($All)        { $argList.Add('-All') }
     if ($List)       { $argList.Add('-List') }
     if ($NoFallback) { $argList.Add('-NoFallback') }
+    if ($Update)     { $argList.Add('-Update') }
+    if ($DryRun)     { $argList.Add('-DryRun') }
+    $argList.Add('-Elevated')
 
     try {
         Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs
@@ -203,7 +215,7 @@ function Initialize-Winget {
     Write-Host 'winget (App Installer) no se ha encontrado.' -ForegroundColor Yellow
     Write-Host 'Puedes instalarlo desde Microsoft Store ("App Installer") y volver a ejecutar.' -ForegroundColor Yellow
 
-    $answer = Read-Host '¿Intentar abrir la pagina de App Installer en Store ahora? (s/N)'
+    $answer = Read-Host 'Intentar abrir la pagina de App Installer en Store ahora? (s/N)'
     if ($answer -match '^(s|si|y|yes)$') {
         try { Start-Process 'ms-windows-store://pdp/?productid=9NBLGGH4NNS1' } catch {}
     }
@@ -223,11 +235,14 @@ $script:WingetBenignCodes = @(
     -1978334962   # 0x8A15010E INSTALL_DOWNGRADE: ya hay una version superior
 )
 # Codigos que indican instalacion correcta pero con reinicio pendiente.
+# 0x8A15010A (REBOOT_REQUIRED_FOR_INSTALL) NO va aqui: significa que la
+# instalacion fallo y hay que reiniciar antes de reintentarla.
 $script:WingetRebootCodes = @(
     -1978334967,  # 0x8A150109 REBOOT_REQUIRED_TO_FINISH
-    -1978334966,  # 0x8A15010A REBOOT_REQUIRED_FOR_INSTALL
     -1978334965   # 0x8A15010B REBOOT_INITIATED
 )
+# 0x8A150014 NO_APPLICATIONS_FOUND: en 'upgrade', el paquete no esta instalado.
+$script:WingetNotFoundCode = -1978335212
 
 # Ejecuta winget en un job en segundo plano (sin consola), registra su salida y
 # devuelve el exit code. Hacerlo en un job evita que winget se cuelgue al capturar
@@ -303,7 +318,9 @@ function Initialize-WingetListCache {
 function Test-LauncherInstalled {
     param([Parameter(Mandatory)] $Launcher)
     if ([string]::IsNullOrEmpty($script:WingetListCache)) { return $false }
-    return $script:WingetListCache -match [regex]::Escape($Launcher.WingetId)
+    # Coincidencia de ID completo: 'Valve.Steam' no debe casar con 'Valve.SteamCMD'.
+    $pattern = '(?<![\w.])' + [regex]::Escape($Launcher.WingetId) + '(?![\w.])'
+    return $script:WingetListCache -match $pattern
 }
 
 # ---------------------------------------------------------------------------
@@ -344,6 +361,7 @@ function Update-ViaWinget {
 
     if ($code -eq 0) { return @{ Ok = $true; Status = 'Actualizado (winget)' } }
     if ($script:WingetBenignCodes -contains $code) { return @{ Ok = $true; Status = 'Ya estaba al dia' } }
+    if ($code -eq $script:WingetNotFoundCode) { return @{ Ok = $false; Skipped = $true; Status = 'No instalado (omitido)' } }
     return @{ Ok = $false; Status = "Actualizacion fallo (codigo $code)" }
 }
 
@@ -425,13 +443,16 @@ function Install-Launcher {
     # fiable estando elevados: van directos a la descarga oficial.
     $useWinget = $WingetAvailable -and (-not $Launcher.SkipWinget)
 
+    # Devuelve @{ Level; Status }. Level ('OK', 'WARN' = omitido, 'ERROR') decide
+    # el color del resumen; Status es solo el texto que se muestra.
+
     # Modo simulacion: no toca el sistema.
     if ($DryRun) {
         $via = if ($useWinget) { $Launcher.WingetSource } else { 'descarga directa' }
         $action = if ($Update) { 'actualizaria' } else { 'instalaria' }
         $status = "Simulado: se $action via $via"
         Write-Log "$($Launcher.Name): $status" -Level INFO -Color Cyan
-        return $status
+        return @{ Level = 'OK'; Status = $status }
     }
 
     # Modo actualizacion: solo winget upgrade.
@@ -439,18 +460,18 @@ function Install-Launcher {
         if ($Launcher.SkipWinget) {
             $status = 'Actualizacion via winget no soportada (instalacion directa)'
             Write-Log "$($Launcher.Name): $status" -Level WARN -Color Yellow
-            return $status
+            return @{ Level = 'WARN'; Status = $status }
         }
         if (-not $WingetAvailable) {
             $status = 'Update requiere winget (no disponible)'
             Write-Log "$($Launcher.Name): $status" -Level ERROR -Color Red
-            return $status
+            return @{ Level = 'ERROR'; Status = $status }
         }
         $up = Update-ViaWinget -Launcher $Launcher
-        $lvl = if ($up.Ok) { 'OK' } else { 'ERROR' }
-        $col = if ($up.Ok) { 'Green' } else { 'Red' }
+        $lvl = if ($up.Ok) { 'OK' } elseif ($up.Skipped) { 'WARN' } else { 'ERROR' }
+        $col = if ($up.Ok) { 'Green' } elseif ($up.Skipped) { 'Yellow' } else { 'Red' }
         Write-Log "$($Launcher.Name): $($up.Status)" -Level $lvl -Color $col
-        return $up.Status
+        return @{ Level = $lvl; Status = $up.Status }
     }
 
     $result = $null
@@ -458,7 +479,7 @@ function Install-Launcher {
         $result = Install-ViaWinget -Launcher $Launcher
         if ($result.Ok) {
             Write-Log "$($Launcher.Name): $($result.Status)" -Level OK -Color Green
-            return $result.Status
+            return @{ Level = 'OK'; Status = $result.Status }
         }
         Write-Log "$($Launcher.Name): $($result.Status)" -Level WARN -Color Yellow
     }
@@ -467,15 +488,15 @@ function Install-Launcher {
         $fb = Install-ViaFallback -Launcher $Launcher
         if ($fb.Ok) {
             Write-Log "$($Launcher.Name): $($fb.Status)" -Level OK -Color Green
-            return $fb.Status
+            return @{ Level = 'OK'; Status = $fb.Status }
         }
         Write-Log "$($Launcher.Name): $($fb.Status)" -Level ERROR -Color Red
-        return $fb.Status
+        return @{ Level = 'ERROR'; Status = $fb.Status }
     }
 
-    $status = if ($result) { $result.Status } else { 'No instalado' }
+    $status = if ($result) { $result.Status } else { 'No instalado: requiere descarga directa y -NoFallback esta activo' }
     Write-Log "$($Launcher.Name): $status" -Level ERROR -Color Red
-    return $status
+    return @{ Level = 'ERROR'; Status = $status }
 }
 
 # ---------------------------------------------------------------------------
@@ -544,9 +565,11 @@ function Show-Summary {
     Write-Host '  RESUMEN' -ForegroundColor Cyan
     Write-Host ('-' * 64) -ForegroundColor DarkCyan
     foreach ($r in $Results) {
-        $ok = $r.Status -match 'Instalado|Ya estaba|Actualizado|al dia|Simulado'
-        $color = if ($ok) { 'Green' } else { 'Red' }
-        $mark = if ($ok) { 'OK ' } else { '!! ' }
+        switch ($r.Level) {
+            'OK'    { $color = 'Green';  $mark = 'OK ' }
+            'WARN'  { $color = 'Yellow'; $mark = '-- ' }
+            default { $color = 'Red';    $mark = '!! ' }
+        }
         Write-Host ("  {0}{1,-26} {2}" -f $mark, $r.Name, $r.Status) -ForegroundColor $color
     }
     Write-Host ''
@@ -573,9 +596,11 @@ if ($wingetOk) {
     Write-Log 'winget disponible: se usara como motor principal.' -Level INFO -Color Green
 } elseif ($Update) {
     Write-Host 'La actualizacion (-Update) requiere winget, que no esta disponible.' -ForegroundColor Red
+    if ($Elevated) { Wait-ForEnter }
     return
 } elseif ($NoFallback) {
     Write-Host 'No hay winget y -NoFallback esta activo: nada que instalar.' -ForegroundColor Red
+    if ($Elevated) { Wait-ForEnter }
     return
 }
 
@@ -585,6 +610,7 @@ $toInstall = @(if ($All) { $Launchers } else { Select-Launchers })
 
 if ($toInstall.Count -eq 0) {
     Write-Host 'No se ha seleccionado ningun launcher. Saliendo.' -ForegroundColor Yellow
+    if ($Elevated) { Wait-ForEnter }
     return
 }
 
@@ -596,15 +622,13 @@ $total = $toInstall.Count
 $results = [System.Collections.Generic.List[object]]::new()
 for ($i = 0; $i -lt $total; $i++) {
     $launcher = $toInstall[$i]
-    $status = Install-Launcher -Launcher $launcher -WingetAvailable $wingetOk -Index ($i + 1) -Total $total
-    $results.Add([pscustomobject]@{ Name = $launcher.Name; Status = $status })
+    $r = Install-Launcher -Launcher $launcher -WingetAvailable $wingetOk -Index ($i + 1) -Total $total
+    $results.Add([pscustomobject]@{ Name = $launcher.Name; Level = $r.Level; Status = $r.Status })
 }
 
 Show-Summary -Results $results
 Write-Log '=== Fin de ejecucion ===' -Level INFO -NoConsole
 
-# En modo interactivo, evita que la ventana elevada por UAC se cierre de golpe.
-if (-not $All) {
-    Write-Host ''
-    Read-Host 'Pulsa Enter para salir' | Out-Null
-}
+# Evita que la ventana se cierre de golpe sin dejar leer el resumen: en modo
+# interactivo y siempre que el script se relanzo elevado en una ventana nueva.
+if ($Elevated -or -not $All) { Wait-ForEnter }
